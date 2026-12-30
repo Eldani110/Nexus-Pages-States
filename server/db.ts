@@ -2,35 +2,68 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 
-function resolveDbPath(): string {
-  if (process.env.DB_PATH) {
-    return process.env.DB_PATH;
-  }
-  // Prefer /data/states.db when /data is writable (Docker container), otherwise ./data/states.db
+function tryEnsureWritablePath(candidate: string): string | null {
   try {
-    if (fs.existsSync('/data')) {
-      fs.accessSync('/data', fs.constants.W_OK);
-      return '/data/states.db';
-    }
+    const dir = path.dirname(candidate);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.accessSync(dir, fs.constants.W_OK);
+    return candidate;
   } catch {
-    // fallback to local ./data directory
+    return null;
   }
-  return path.resolve(process.cwd(), 'data', 'states.db');
 }
 
-const dbPath = resolveDbPath();
-fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+function resolveDbPath(): string {
+  if (process.env.DB_PATH) {
+    const custom = tryEnsureWritablePath(process.env.DB_PATH);
+    if (custom) return custom;
+    console.warn(
+      `[Nexus Pages & States] DB_PATH "${process.env.DB_PATH}" is not writable; falling back to local ./data/states.db`
+    );
+  }
+  // Prefer /data/states.db when /data is writable (Docker container), otherwise ./data/states.db
+  if (fs.existsSync('/data')) {
+    const dockerPath = tryEnsureWritablePath('/data/states.db');
+    if (dockerPath) return dockerPath;
+  }
+  const localPath = path.resolve(process.cwd(), 'data', 'states.db');
+  fs.mkdirSync(path.dirname(localPath), { recursive: true });
+  return localPath;
+}
 
-export const db = new Database(dbPath);
-export const DB_FILE_PATH = dbPath;
+let dbInstance: Database.Database | null = null;
+let resolvedPath: string | null = null;
 
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
-db.pragma('synchronous = NORMAL');
-db.pragma('busy_timeout = 5000');
+export function getDbPath(): string {
+  if (!resolvedPath) {
+    resolvedPath = resolveDbPath();
+  }
+  return resolvedPath;
+}
+
+export const DB_FILE_PATH = getDbPath();
+
+export function getDb(): Database.Database {
+  if (!dbInstance) {
+    dbInstance = new Database(getDbPath());
+    dbInstance.pragma('journal_mode = WAL');
+    dbInstance.pragma('foreign_keys = ON');
+    dbInstance.pragma('synchronous = NORMAL');
+    dbInstance.pragma('busy_timeout = 5000');
+  }
+  return dbInstance;
+}
+
+export const db: Database.Database = new Proxy({} as Database.Database, {
+  get(_target, prop, receiver) {
+    const instance = getDb();
+    const value = Reflect.get(instance, prop, receiver);
+    return typeof value === 'function' ? value.bind(instance) : value;
+  },
+});
 
 export function initDatabase(): void {
-  db.exec(`
+  getDb().exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       email TEXT NOT NULL UNIQUE,

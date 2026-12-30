@@ -5,12 +5,13 @@
   "description": "Self-hostable multi-workspace Markdown Pages & State Boards with Sessions and AI Agent REST API",
   "type": "module",
   "scripts": {
-    "dev": "concurrently -k -n server,client -c blue,green \"tsx watch server/index.ts\" \"vite --host 0.0.0.0\"",
+    "dev": "tsx server/index.ts",
     "build": "npm run build:client && npm run build:server",
     "build:client": "vite build",
     "build:server": "tsc -p tsconfig.server.json",
     "start": "node dist/server/server/index.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

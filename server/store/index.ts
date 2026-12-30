@@ -7,21 +7,48 @@ function shouldUseFirestore(): boolean {
   if (explicit === 'firestore') return true;
   if (explicit === 'sqlite') return false;
 
-  // Auto-enable Firestore on Cloud Run / Cloud Functions or when Firebase Admin credentials are provided
+  // Enable Firestore only when explicit Firebase Admin credentials are provided
   return Boolean(
     process.env.FIREBASE_SERVICE_ACCOUNT_JSON ||
       process.env.GOOGLE_APPLICATION_CREDENTIALS ||
-      process.env.K_SERVICE ||
-      process.env.FUNCTION_TARGET ||
       process.env.FIREBASE_CONFIG
   );
 }
 
 let activeStore: DataStore | null = null;
 
+export async function initStore(): Promise<DataStore> {
+  if (activeStore) return activeStore;
+
+  if (shouldUseFirestore()) {
+    try {
+      const firestoreStore = new FirestoreStore();
+      await firestoreStore.init();
+      await Promise.race([
+        firestoreStore.healthCheck(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Firestore health check timed out')), 4000)
+        ),
+      ]);
+      activeStore = firestoreStore;
+      return activeStore;
+    } catch (err) {
+      console.warn(
+        '[Nexus Pages & States] Firestore unavailable, falling back to local SQLite:',
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
+  const sqliteStore = new SqliteStore();
+  await sqliteStore.init();
+  activeStore = sqliteStore;
+  return activeStore;
+}
+
 export function getStore(): DataStore {
   if (!activeStore) {
-    activeStore = shouldUseFirestore() ? new FirestoreStore() : new SqliteStore();
+    activeStore = new SqliteStore();
   }
   return activeStore;
 }

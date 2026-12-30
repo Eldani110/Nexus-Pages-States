@@ -5,6 +5,7 @@ import path from 'path';
 export default defineConfig({
   plugins: [react()],
   root: 'client',
+  publicDir: path.resolve(__dirname, 'public'),
   resolve: {
     alias: {
       '@shared': path.resolve(__dirname, 'shared'),
@@ -16,16 +17,9 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
-    port: 5173,
-    proxy: {
-      '/api': {
-        target: 'http://localhost:4100',
-        changeOrigin: true,
-      },
-      '/health': {
-        target: 'http://localhost:4100',
-        changeOrigin: true,
-      },
-    },
+    host: '0.0.0.0',
+    port: 3000,
+    allowedHosts: true,
+    hmr: false,
   },
 });
